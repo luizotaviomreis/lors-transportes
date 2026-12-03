@@ -3953,46 +3953,26 @@ async function sincronizarFaturamentoDrive(silent = false) {
     faturamentos.sort((a, b) => a.data.localeCompare(b.data));
 
     // ── Abastecimentos ──────────────────────────────────────────────────────
-    // Mesma estratégia: Excel sobrescreve campos de data/preço/qtd.
-    // O km do hodômetro (preenchido manualmente no sistema) é preservado
-    // se o Excel não trouxer valor para ele.
-    const abstUsados = new Set();
-    let abstAdicionados = 0, abstAtualizados = 0;
+    // A planilha é a única fonte: a lista do sistema vira um espelho dela
+    // (uma linha na planilha = um registro). Não há casamento por chave, pois
+    // pode haver dois abastecimentos no mesmo dia, posto e produto.
+    let abstAdicionados = 0, abstRemovidos = 0;
 
     const abstDrive = data.abastecimentos || [];
-    abstDrive.forEach(a => {
-      // Exact match apenas por data+prod+forn — sem fuzzy para abastecimentos.
-      // Abastecimentos diários com quantidades similares no mesmo posto causariam
-      // pares errados se usássemos tolerância de dias/qtd.
-      const chave = a.data + '|' + a.prod + '|' + a.forn;
-      const match = abastecimentos.find(x =>
-        !abstUsados.has(x.data+'|'+x.prod+'|'+x.forn) &&
-        x.data === a.data && x.prod === a.prod && x.forn === a.forn
-      );
-
-      if (match) {
-        abstUsados.add(chave);
-        const mudou =
-          (a.qtd   != null && Math.abs((match.qtd  ||0) - a.qtd)   > 0.001) ||
-          (a.vUnit != null && Math.abs((match.vUnit ||0) - a.vUnit) > 0.001) ||
-          (a.vTotal!= null && Math.abs((match.vTotal||0) - a.vTotal)> 0.01);
-        if (mudou) {
-          match._alterado = { de: `qtd=${match.qtd}`, para: `qtd=${a.qtd}`, em: new Date().toISOString() };
-          abstAtualizados++;
-        }
-        // Sobrescrever campos do Excel
-        if (a.qtd    != null) match.qtd    = a.qtd;
-        if (a.vUnit  != null) match.vUnit  = a.vUnit;
-        if (a.vTotal != null) match.vTotal = a.vTotal;
-        if (a.caminhao)       match.caminhao = a.caminhao;
-        // km do hodômetro: só atualiza se Excel trouxer valor
-        if (a.km != null)     match.km = a.km;
-      } else {
-        abastecimentos.push({ ...a });
-        abstAdicionados++;
-      }
-    });
-    abastecimentos.sort((a, b) => a.data.localeCompare(b.data) || a.prod.localeCompare(b.prod));
+    // Resposta sem abastecimentos (aba ausente/renomeada) não apaga o que já existe
+    if (abstDrive.length > 0) {
+      const assinatura = a => [a.data, a.forn, a.caminhao, a.prod, a.qtd, a.vUnit, a.vTotal, a.km].join('|');
+      const anteriores = new Map();
+      abastecimentos.forEach(a => anteriores.set(assinatura(a), (anteriores.get(assinatura(a)) || 0) + 1));
+      abstDrive.forEach(a => {
+        const k = assinatura(a);
+        if (anteriores.get(k) > 0) anteriores.set(k, anteriores.get(k) - 1);
+        else abstAdicionados++;
+      });
+      abstRemovidos = [...anteriores.values()].reduce((s, n) => s + n, 0);
+      abastecimentos = abstDrive.map(a => ({ ...a }));
+      abastecimentos.sort((a, b) => a.data.localeCompare(b.data) || a.prod.localeCompare(b.prod));
+    }
 
     // Salvar
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ lancamentos, recorrentes, nextId, pagamentosSocios, faturamentos, abastecimentos, caminhoes, manutencaoProg }));
@@ -4009,8 +3989,8 @@ async function sincronizarFaturamentoDrive(silent = false) {
       const partes = [];
       if (fatAdicionados > 0) partes.push(`${fatAdicionados} nova${fatAdicionados!==1?'s viagens':' viagem'} adicionada${fatAdicionados!==1?'s':''}`);
       if (fatAtualizados > 0) partes.push(`${fatAtualizados} faturamento${fatAtualizados!==1?'s':''} atualizado${fatAtualizados!==1?'s':''} do Excel`);
-      if (abstAdicionados > 0) partes.push(`${abstAdicionados} abastecimento${abstAdicionados!==1?'s':''} novo${abstAdicionados!==1?'s':''}`);
-      if (abstAtualizados > 0) partes.push(`${abstAtualizados} abastecimento${abstAtualizados!==1?'s':''} atualizado${abstAtualizados!==1?'s':''}`);
+      if (abstAdicionados > 0) partes.push(`${abstAdicionados} abastecimento${abstAdicionados!==1?'s':''} incluído${abstAdicionados!==1?'s':''}`);
+      if (abstRemovidos > 0) partes.push(`${abstRemovidos} abastecimento${abstRemovidos!==1?'s':''} removido${abstRemovidos!==1?'s':''} (fora da planilha)`);
       if (partes.length > 0) {
         showToast('✓ Sincronizado: ' + partes.join(' · '), 'success');
       } else {
@@ -4602,19 +4582,18 @@ function renderAbastecimentos() {
     .filter(a => a.prod === 'Diesel' && a.km != null)
     .sort((a,b) => a.data.localeCompare(b.data) || a.km - b.km);
 
-  // Mapa: chave data|prod|forn → { kmPercorrida, estimado }
-  const kmMap = {};
+  // Mapa por registro → { kmPercorrida, estimado }. Não usar data|prod|forn como
+  // chave: dois abastecimentos no mesmo dia e posto teriam o mesmo valor.
+  const kmMap = new Map();
   if (dieselComKm.length > 0) {
     // Primeiro registro: estima com km[0] / total de viagens até aquela data
     const viagensAte0 = faturamentos.filter(f => f.data <= dieselComKm[0].data).length || 1;
     const kmEstimado  = Math.round(dieselComKm[0].km / viagensAte0);
-    kmMap[dieselComKm[0].data+'|'+dieselComKm[0].prod+'|'+dieselComKm[0].forn] =
-      { km: dieselComKm[0].km, percorrida: kmEstimado, estimado: true };
+    kmMap.set(dieselComKm[0], { km: dieselComKm[0].km, percorrida: kmEstimado, estimado: true });
 
     for (let i = 1; i < dieselComKm.length; i++) {
       const percorrida = dieselComKm[i].km - dieselComKm[i-1].km;
-      kmMap[dieselComKm[i].data+'|'+dieselComKm[i].prod+'|'+dieselComKm[i].forn] =
-        { km: dieselComKm[i].km, percorrida, estimado: false };
+      kmMap.set(dieselComKm[i], { km: dieselComKm[i].km, percorrida, estimado: false });
     }
   }
   const temKm = dieselComKm.length > 0; // controla visibilidade das colunas km
@@ -4641,10 +4620,10 @@ function renderAbastecimentos() {
   // Km total percorrido — apenas abastecimentos com km preenchido e percorrida calculada
   const dieselComKmFiltrado = dieselComKm.filter(a => {
     if (!filtroAbst(a)) return false;
-    const info = kmMap[a.data+'|'+a.prod+'|'+a.forn];
+    const info = kmMap.get(a);
     return info && info.percorrida > 0;
   });
-  const totalKmPercorrido  = dieselComKmFiltrado.reduce((s,a) => s + (kmMap[a.data+'|'+a.prod+'|'+a.forn]?.percorrida || 0), 0);
+  const totalKmPercorrido  = dieselComKmFiltrado.reduce((s,a) => s + (kmMap.get(a)?.percorrida || 0), 0);
   // Diesel correspondente apenas às entradas que têm km/percorrida válida
   const totalDieselComKm   = dieselComKmFiltrado.reduce((s,a) => s + a.qtd, 0);
 
@@ -4727,9 +4706,8 @@ function renderAbastecimentos() {
   tbody.innerHTML = dados.map(a => {
     const prodColor = a.prod === 'Diesel' ? 'var(--accent)' : 'var(--yellow)';
     const prodBg    = a.prod === 'Diesel' ? 'var(--blue-lt)' : 'var(--yellow-lt)';
-    const key       = a.data+'|'+a.prod+'|'+a.forn;
     const camNome   = caminhoes.find(c=>c.id===a.caminhao)?.nome || a.caminhao || '—';
-    const kmInfo    = kmMap[key];
+    const kmInfo    = kmMap.get(a);
 
     let kmCols = '';
     if (temKm) {
@@ -4783,20 +4761,12 @@ function renderAbastecimentos() {
 
 async function importarAbastecimentoHistorico() {
   if (!currentUser || currentUser.email !== ADMIN_EMAIL) return 0;
-  let adicionados = 0;
-  ABASTECIMENTO_HISTORICO.forEach(a => {
-    const key = a.data + '|' + a.prod + '|' + a.forn;
-    const existente = abastecimentos.find(x => x.data+'|'+x.prod+'|'+x.forn === key);
-    if (!existente) {
-      abastecimentos.push({ ...a });
-      adicionados++;
-    } else {
-      // Preserva km já registrado via sync do Drive — não sobrescreve com null
-      if (a.km != null && existente.km == null) existente.km = a.km;
-    }
-  });
+  // O histórico embutido só preenche uma base vazia. Havendo registros (vindos
+  // da planilha), somá-lo criaria linhas que não estão na planilha.
+  if (abastecimentos.length > 0) return 0;
+  abastecimentos = ABASTECIMENTO_HISTORICO.map(a => ({ ...a }));
   abastecimentos.sort((a,b) => a.data.localeCompare(b.data) || a.prod.localeCompare(b.prod));
-  return adicionados;
+  return abastecimentos.length;
 }
 
 // ═══════════════════════════════════════════════════════════════
