@@ -2329,7 +2329,7 @@ function aplicarMigracoes() {
   // 3) Taggear como LORS-01 tudo que ainda não tem caminhão informado
   //    Lançamentos de categorias específicas de veículo
   lancamentos.forEach(l => {
-    if (l.tipo === 'saida' && CATS_CAMINHAO.includes(l.categoria) && !l.caminhao) {
+    if (caminhoes.length <= 1 && l.tipo === 'saida' && CATS_CAMINHAO.includes(l.categoria) && !l.caminhao) {
       l.caminhao = 'lors01'; alterou = true;
     }
   });
@@ -2357,6 +2357,14 @@ const fmt = v => 'R$ ' + Math.abs(v).toLocaleString('pt-BR',{minimumFractionDigi
 const fmtSigned = v => (v<0?'-':'+') + fmt(v);
 const mes2label = m => { const [y,mo]=m.split('-'); const ns=['','jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez']; return ns[+mo]+'/'+y.slice(2); };
 const dataMes = d => d.slice(0,7);
+// Mesma normalização do Apps Script ("LORS-02" → "lors02")
+const slugCaminhao = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+// Id do caminhão cadastrado que corresponde ao valor vindo da planilha (por id ou nome)
+const idCaminhao = v => {
+  const s = v || 'lors01';
+  const c = caminhoes.find(x => x.id === s) || caminhoes.find(x => slugCaminhao(x.nome) === s);
+  return c ? c.id : s;
+};
 const caminhaoNome = id => { const c = caminhoes.find(x => x.id === (id||'lors01')); return c ? c.nome : (id || 'LORS-01'); };
 
 function getMesesRange(start='2026-04', end='2026-12') {
@@ -3739,7 +3747,7 @@ async function verificarDivergenciasDrive() {
       return;
     }
 
-    const viagensExcel = data.viagens || [];
+    const viagensExcel = (data.viagens || []).map(v => ({ ...v, caminhao: idCaminhao(v.caminhao) }));
     const abstExcel    = data.abastecimentos || [];
     const diasDiff = (d1, d2) => Math.abs(new Date(d1) - new Date(d2)) / 86400000;
     const fmtD = d => d ? d.split('-').reverse().join('/') : '—';
@@ -3888,7 +3896,9 @@ async function sincronizarFaturamentoDrive(silent = false) {
       return;
     }
 
-    const viagens = data.viagens || [];
+    const viagens = (data.viagens || []).map(v => ({ ...v, caminhao: idCaminhao(v.caminhao) }));
+    // Registros já importados antes do cadastro do caminhão passam a apontar para ele
+    faturamentos.forEach(f => { f.caminhao = idCaminhao(f.caminhao); });
     if (viagens.length === 0) {
       alert('⚠️ O script não retornou nenhuma viagem. Verifique o arquivo Excel.');
       return;
@@ -3958,7 +3968,7 @@ async function sincronizarFaturamentoDrive(silent = false) {
     // pode haver dois abastecimentos no mesmo dia, posto e produto.
     let abstAdicionados = 0, abstRemovidos = 0;
 
-    const abstDrive = data.abastecimentos || [];
+    const abstDrive = (data.abastecimentos || []).map(a => ({ ...a, caminhao: idCaminhao(a.caminhao) }));
     // Resposta sem abastecimentos (aba ausente/renomeada) não apaga o que já existe
     if (abstDrive.length > 0) {
       const assinatura = a => [a.data, a.forn, a.caminhao, a.prod, a.qtd, a.vUnit, a.vTotal, a.km].join('|');
@@ -4585,17 +4595,25 @@ function renderAbastecimentos() {
   // Mapa por registro → { kmPercorrida, estimado }. Não usar data|prod|forn como
   // chave: dois abastecimentos no mesmo dia e posto teriam o mesmo valor.
   const kmMap = new Map();
-  if (dieselComKm.length > 0) {
-    // Primeiro registro: estima com km[0] / total de viagens até aquela data
-    const viagensAte0 = faturamentos.filter(f => f.data <= dieselComKm[0].data).length || 1;
-    const kmEstimado  = Math.round(dieselComKm[0].km / viagensAte0);
-    kmMap.set(dieselComKm[0], { km: dieselComKm[0].km, percorrida: kmEstimado, estimado: true });
-
-    for (let i = 1; i < dieselComKm.length; i++) {
-      const percorrida = dieselComKm[i].km - dieselComKm[i-1].km;
-      kmMap.set(dieselComKm[i], { km: dieselComKm[i].km, percorrida, estimado: false });
+  // Cada caminhão tem o próprio hodômetro: a diferença só vale dentro dele
+  const porCaminhao = new Map();
+  dieselComKm.forEach(a => {
+    if (!porCaminhao.has(a.caminhao)) porCaminhao.set(a.caminhao, []);
+    porCaminhao.get(a.caminhao).push(a);
+  });
+  porCaminhao.forEach((lista, cam) => {
+    // LORS-01: estima o primeiro com km / total de viagens até a data.
+    // Nos demais não há leitura anterior, então o primeiro fica sem km percorrido.
+    if (cam === 'lors01') {
+      const viagensAte0 = faturamentos.filter(f => (f.caminhao || 'lors01') === cam && f.data <= lista[0].data).length || 1;
+      kmMap.set(lista[0], { km: lista[0].km, percorrida: Math.round(lista[0].km / viagensAte0), estimado: true });
+    } else {
+      kmMap.set(lista[0], { km: lista[0].km, percorrida: null, estimado: false });
     }
-  }
+    for (let i = 1; i < lista.length; i++) {
+      kmMap.set(lista[i], { km: lista[i].km, percorrida: lista[i].km - lista[i-1].km, estimado: false });
+    }
+  });
   const temKm = dieselComKm.length > 0; // controla visibilidade das colunas km
 
   // ── Filtrar e ordenar ────────────────────────────────────────────────────
@@ -4612,7 +4630,7 @@ function renderAbastecimentos() {
   });
 
   // ── KPIs ─────────────────────────────────────────────────────────────────
-  const filtroAbst  = a => (!anoSel||a.data.startsWith(anoSel)) && (!mesSel||a.data.slice(5,7)===mesSel);
+  const filtroAbst  = a => (!caminhaoSel||a.caminhao===caminhaoSel) && (!anoSel||a.data.startsWith(anoSel)) && (!mesSel||a.data.slice(5,7)===mesSel);
   const totalDiesel = abastecimentos.filter(a=>a.prod==='Diesel'&&filtroAbst(a)).reduce((s,a)=>s+a.qtd,0);
   const totalArla   = abastecimentos.filter(a=>a.prod==='Arla'  &&filtroAbst(a)).reduce((s,a)=>s+a.qtd,0);
   const totalCusto  = abastecimentos.filter(a=>a.vTotal         &&filtroAbst(a)).reduce((s,a)=>s+(a.vTotal||0),0);
@@ -4633,7 +4651,7 @@ function renderAbastecimentos() {
 
   // Média L/ton
   const totalTonFat = faturamentos
-    .filter(f => (!anoSel||f.data.startsWith(anoSel)) && (!mesSel||f.data.slice(5,7)===mesSel))
+    .filter(f => (!caminhaoSel||(f.caminhao||'lors01')===caminhaoSel) && (!anoSel||f.data.startsWith(anoSel)) && (!mesSel||f.data.slice(5,7)===mesSel))
     .reduce((s,f) => s + f.ton, 0);
   const mediaLPorTon = totalTonFat > 0 ? totalDiesel / totalTonFat : 0;
 
@@ -4718,7 +4736,7 @@ function renderAbastecimentos() {
           ? `<span title="Valor estimado: km total ÷ nº de viagens" style="font-size:9px;color:var(--yellow);margin-left:3px">est.</span>` : '';
         kmCols = `
           <td class="r" style="color:var(--muted)">${a.km.toLocaleString('pt-BR')} km</td>
-          <td class="r">${percorr.toLocaleString('pt-BR')} km${estLabel}</td>
+          <td class="r">${percorr != null ? percorr.toLocaleString('pt-BR') + ' km' : '—'}${estLabel}</td>
           <td class="r" style="color:${kmL && kmL >= 2.5 ? 'var(--green)' : 'var(--red)'}">
             ${kmL ? kmL.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}) : '—'}
           </td>`;
@@ -5351,7 +5369,8 @@ function salvarCaminhao(e) {
     }
   } else {
     // Gerar id a partir do nome (slug)
-    const id = nome.toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,12) + Date.now().toString().slice(-4);
+    const base = slugCaminhao(nome).slice(0,12) || 'caminhao';
+    const id = caminhoes.some(c => c.id === base) ? base + Date.now().toString().slice(-4) : base;
     caminhoes.push({ id, nome, placaCavalo: cavalo, placasImplemento: placasImpl, ativo: true, obs });
   }
   fecharModalCaminhao();
