@@ -400,7 +400,13 @@ textarea { resize: vertical; min-height: 60px; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 99px; }
 
 /* Responsive */
+.so-celular { display: none; }
 @media (max-width: 900px) {
+  .so-celular { display: inline-flex; }
+  .topbar { position: static; flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 14px; }
+  .topbar > div:last-child .btn { padding: 7px 10px; font-size: 11px; }
+  .content { padding: 14px; }
+  .table-wrap { overflow-x: auto; }
   .sidebar { display: none; }
   .cards-row { grid-template-columns: 1fr 1fr; }
   .charts-row { grid-template-columns: 1fr; }
@@ -624,6 +630,9 @@ textarea { resize: vertical; min-height: 60px; }
     <div class="nav-item" onclick="showPage('manutencao')" id="navManutencao">
       <span class="nav-icon">🔧</span> Manutenção
     </div>
+    <div class="nav-item" onclick="showPage('pneus')" id="navPneus">
+      <span class="nav-icon">🛞</span> Pneus
+    </div>
     <div class="nav-section">Relatórios</div>
     <div class="nav-item" id="navDRE" onclick="showPage('dre')">
       <span class="nav-icon">▦</span> DFC
@@ -677,6 +686,10 @@ textarea { resize: vertical; min-height: 60px; }
       <div class="page-sub" id="pageSub">Receitas e despesas cadastradas</div>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="btn so-celular" onclick="showPage('abastecimentos')">⛽ Abastecer</button>
+      <button class="btn so-celular" onclick="showPage('faturamento')">◑ Viagens</button>
+      <button class="btn so-celular" onclick="showPage('lancamentos')">☰ Lançamentos</button>
+      <button class="btn so-celular" onclick="showPage('pneus')">🛞 Pneus</button>
       <button class="btn" onclick="backupDados()" title="Exportar dados em JSON">⬇ Backup</button>
       <button class="btn" onclick="restaurarDados()" title="Importar backup JSON">↑ Restaurar</button>
       <button class="btn" onclick="exportarExcel()">⬇ CSV</button>
@@ -822,6 +835,8 @@ textarea { resize: vertical; min-height: 60px; }
     <!-- ── Faturamento ── -->
     <div id="pageFaturamento" style="display:none">
 
+      <div id="fatEntrada"></div>
+
       <!-- Toggle + Filtros -->
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:20px">
         <button id="fatBtnQuinzena" class="btn btn-primary btn-sm" onclick="setFatView('quinzena')">◑ Por Quinzena</button>
@@ -864,6 +879,7 @@ textarea { resize: vertical; min-height: 60px; }
                 <th class="r" onclick="sortFat('preco')" style="cursor:pointer">R$/ton ⇅</th>
                 <th class="r" onclick="sortFat('total')" style="cursor:pointer">Valor Total ⇅</th>
                 <th style="cursor:default;color:var(--muted)">Pgto previsto</th>
+                <th></th>
               </tr>
             </thead>
             <tbody id="tbodyFaturamento"></tbody>
@@ -875,6 +891,7 @@ textarea { resize: vertical; min-height: 60px; }
 
     <!-- ── Abastecimentos ── -->
     <div id="pageAbastecimentos" style="display:none">
+      <div id="abstEntrada"></div>
       <!-- Cards resumo -->
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:16px;margin-bottom:20px" id="abstCards"></div>
       <!-- Filtros -->
@@ -882,6 +899,7 @@ textarea { resize: vertical; min-height: 60px; }
         <button id="abstBtnTodos"  class="btn btn-primary btn-sm" onclick="setAbstFiltro('todos')">Todos</button>
         <button id="abstBtnDiesel" class="btn btn-sm"             onclick="setAbstFiltro('Diesel')">🔵 Diesel</button>
         <button id="abstBtnArla"   class="btn btn-sm"             onclick="setAbstFiltro('Arla')">🟡 Arla</button>
+        <button id="abstBtnOleo"   class="btn btn-sm"             onclick="setAbstFiltro('Óleo')">🟤 Óleo</button>
         <div style="flex:1"></div>
         <select id="abstFiltroCaminhao" onchange="renderAbastecimentos()" style="padding:7px 12px;border:1px solid var(--border);border-radius:var(--r);font-family:var(--font-mono);font-size:12px;background:#fff">
           <option value="">Todos os caminhões</option>
@@ -909,6 +927,9 @@ textarea { resize: vertical; min-height: 60px; }
         </table>
       </div>
     </div>
+
+    <!-- ── Pneus (conteúdo gerado por pneus.js) ── -->
+    <div id="pagePneus" style="display:none"></div>
 
     <!-- ── Frota ── -->
     <div id="pageFrota" style="display:none">
@@ -1045,55 +1066,6 @@ textarea { resize: vertical; min-height: 60px; }
             <button class="btn btn-sm" onclick="forcaRecarregarNuvem()">⬇ Recarregar da nuvem</button>
             <button class="btn btn-primary btn-sm" onclick="forcaSalvarNuvem()">☁ Salvar na nuvem agora</button>
           </div>
-        </div>
-      </div>
-
-      <!-- ── Faturamento / Excel ── -->
-      <div style="border-top:2px solid var(--border);padding-top:28px;margin-bottom:28px">
-
-        <!-- Importar histórico local -->
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:10px">
-          <div>
-            <div style="font-family:var(--font-head);font-size:14px;font-weight:700">Importar dados do Excel (histórico embutido)</div>
-            <div style="font-size:11px;color:var(--muted);margin-top:2px" id="importFatStatus">56 viagens · 82 abastecimentos · fev–mai 2026</div>
-            <div style="font-size:11px;color:var(--muted);margin-top:3px" id="fatImportInfo">Nenhuma importação realizada neste dispositivo.</div>
-          </div>
-          <button class="btn btn-primary btn-sm" id="btnImportFat" onclick="importarFaturamentoHistorico()">⬆ Importar agora</button>
-        </div>
-        <div style="font-size:11px;color:var(--muted);background:var(--paper2);border-radius:var(--r);padding:10px 14px;margin-bottom:20px">
-          ℹ️ Importa o histórico embutido no app: <strong>Faturamento</strong> (viagens) e <strong>Abastecimentos</strong> (Diesel e Arla). Seguro re-executar — nunca cria duplicatas.
-        </div>
-
-        <!-- Sincronização via Apps Script / Drive -->
-        <div style="font-family:var(--font-head);font-size:13px;font-weight:700;margin-bottom:10px">Sincronização ao vivo — Google Drive (Apps Script)</div>
-
-        <!-- Aviso de reimplantação -->
-        <div style="background:#fef3c7;border:1px solid #f59e0b;border-radius:var(--r);padding:12px 16px;margin-bottom:14px;font-size:11px;color:#92400e;line-height:1.6">
-          ⚠️ <strong>Atenção:</strong> A estrutura da planilha foi atualizada (coluna <em>Caminhão</em> adicionada em Faturamento e Abastecimento). Se o sync não funcionar, você precisa <strong>copiar o script abaixo e reimplantar</strong> no Google Apps Script.
-        </div>
-
-        <!-- URL + botões -->
-        <div style="background:var(--blue-lt);border:1px solid #c5d5f5;border-radius:var(--r);padding:14px 18px;margin-bottom:12px">
-          <div style="font-size:11px;font-weight:600;color:var(--accent);margin-bottom:8px">URL do Apps Script (Web App)</div>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
-            <input type="url" id="fatDriveUrl" placeholder="https://script.google.com/macros/s/…/exec"
-              style="flex:1;min-width:260px;padding:7px 12px;border:1px solid var(--border);border-radius:var(--r);font-family:var(--font-mono);font-size:11px">
-            <button class="btn btn-sm" onclick="salvarFatDriveUrl()">Salvar URL</button>
-            <button class="btn btn-sm" onclick="testarFatDriveUrl()">🔍 Testar</button>
-            <button class="btn btn-sm" id="fatBtnVerificar" onclick="verificarDivergenciasDrive()" style="border-color:var(--yellow);color:var(--yellow);font-weight:600">⚠ Verificar diferenças</button>
-            <button class="btn btn-primary btn-sm" id="fatBtnSync" onclick="sincronizarFaturamentoDrive()">⟳ Sincronizar</button>
-          </div>
-          <div style="font-size:10px;color:var(--muted)" id="fatSyncInfo">Nenhuma sincronização realizada ainda.</div>
-        </div>
-
-        <!-- Script para copiar -->
-        <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">
-          <button class="btn btn-sm" onclick="mostrarScriptFaturamento()">📋 Ver / Copiar script atualizado</button>
-          <span style="font-size:10px;color:var(--muted)">Cole e reimplante no Google Apps Script após qualquer mudança na planilha</span>
-        </div>
-        <div id="scriptFatBox" style="display:none;margin-top:8px">
-          <pre id="scriptFatCode" style="background:var(--ink);color:#a8e6cf;font-size:10px;padding:14px;border-radius:var(--r);overflow-x:auto;line-height:1.6;white-space:pre-wrap;max-height:300px;overflow-y:auto"></pre>
-          <button class="btn btn-sm" onclick="copiarScriptFat()" style="margin-top:8px">⬇ Copiar script</button>
         </div>
       </div>
 
@@ -1508,6 +1480,7 @@ textarea { resize: vertical; min-height: 60px; }
 
 <div class="toast-container" id="toastContainer"></div>
 
+<script src="entradas.js"></script>
 <script>
 // ═══════════════════════════════════════════════════════════════
 // FIREBASE
@@ -1882,8 +1855,9 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 });
 
-function backupDados() {
-  const data = JSON.stringify({ lancamentos, recorrentes, nextId, pagamentosSocios, faturamentos, abastecimentos, caminhoes, manutencaoProg, exportedAt: new Date().toISOString() }, null, 2);
+async function backupDados() {
+  const pneus = window.Pneus ? await Pneus.exportar() : null;
+  const data = JSON.stringify({ pneus, lancamentos, recorrentes, nextId, pagamentosSocios, faturamentos, abastecimentos, caminhoes, manutencaoProg, exportedAt: new Date().toISOString() }, null, 2);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
   a.download = 'lors_backup_' + new Date().toISOString().slice(0, 10) + '.json';
@@ -1913,6 +1887,7 @@ function restaurarDados() {
         nextId = d.nextId || (Math.max(0, ...lancamentos.map(l => l.id)) + 1);
         aplicarMigracoes();
         saveData();
+        if (d.pneus && window.Pneus) Pneus.restaurar(d.pneus).then(erro => { if (erro) toast(erro, 'error'); });
         renderLancamentos();
         renderRecorrentes();
         renderFaturamento();
@@ -2353,6 +2328,7 @@ function aplicarMigracoes() {
 // ═══════════════════════════════════════════════════════════════
 // UTILITÁRIOS
 // ═══════════════════════════════════════════════════════════════
+const escaparHtml = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 const fmt = v => 'R$ ' + Math.abs(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
 const fmtSigned = v => (v<0?'-':'+') + fmt(v);
 const mes2label = m => { const [y,mo]=m.split('-'); const ns=['','jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez']; return ns[+mo]+'/'+y.slice(2); };
@@ -2390,9 +2366,10 @@ const pages = {
   dre:         {el:'pageDRE',        title:'DFC', sub:'Demonstração do Fluxo de Caixa'},
   graficos:    {el:'pageGraficos',   title:'Gráficos', sub:'Análise visual dos dados financeiros'},
   faturamento: {el:'pageFaturamento', title:'Faturamento',         sub:'Receitas de frete por viagem'},
-  abastecimentos: {el:'pageAbastecimentos', title:'Abastecimentos', sub:'Diesel e Arla — registros diários'},
+  abastecimentos: {el:'pageAbastecimentos', title:'Abastecimentos', sub:'Diesel, Arla e Óleo — registros diários'},
   frota:          {el:'pageFrota',          title:'Frota',          sub:'Cadastro e gestão de caminhões'},
   socios:      {el:'pageSocios',     title:'Pagamento a Sócios',  sub:'Controle de reembolsos para Otávio e Rodrigo'},
+  pneus:       {el:'pagePneus',      title:'Pneus',               sub:'Posições, rodízio, reparos e recapes'},
   manutencao:  {el:'pageManutencao', title:'Manutenção Programada', sub:'Revisões e manutenções preventivas por hodômetro'},
   pagamentos:  {el:'pagePagamentos', title:'Pagamentos',          sub:'Extrato de despesas agrupadas por categoria e descrição'},
   orcamento:   {el:'pageOrcamento',  title:'Orçamento de Frete',  sub:'Simulador de custo e margem por viagem'},
@@ -2409,11 +2386,12 @@ function showPage(page) {
   updateKPIs();
   if(page==='dre') renderDFC();
   if(page==='graficos') setTimeout(renderCharts, 50);
-  if(page==='faturamento') renderFaturamento();
-  if(page==='abastecimentos') renderAbastecimentos();
+  if(page==='faturamento') { Entradas.atualizarListas(); renderFaturamento(); }
+  if(page==='abastecimentos') { Entradas.atualizarListas(); renderAbastecimentos(); }
   if(page==='frota')         renderFrota();
   if(page==='socios')     renderSocios();
   if(page==='manutencao') renderManutencao();
+  if(page==='pneus' && window.Pneus) Pneus.abrir();
   if(page==='pagamentos') renderPagamentos();
   if(page==='orcamento')  calcOrcamento();
   if(page==='admin')    { renderAdmin(); renderBackups(); }
@@ -3199,6 +3177,7 @@ const showToast = toast; // alias
 // ═══════════════════════════════════════════════════════════════
 async function initApp() {
   updateCategorias();
+  Entradas.iniciar();
   renderLancamentos();
   renderRecorrentes();
   updateKPIs();
@@ -4170,20 +4149,8 @@ function renderFaturamento() {
     <div style="font-family:var(--font-head);font-size:20px;font-weight:700;color:${c.color}">${c.val}</div>
   </div>`).join('');
 
-  // Badge de última importação
   const badge = document.getElementById('fatImportBadge');
-  if (badge) {
-    const raw = localStorage.getItem(FAT_IMPORT_LAST_KEY);
-    if (raw) {
-      try {
-        const s = JSON.parse(raw);
-        const dt = new Date(s.date).toLocaleString('pt-BR');
-        badge.innerHTML = `${faturamentos.length} viagem${faturamentos.length !== 1 ? 's' : ''} no app · última importação <strong>${dt}</strong>`;
-      } catch(e) { badge.textContent = `${faturamentos.length} viagem${faturamentos.length !== 1 ? 's' : ''} no app`; }
-    } else {
-      badge.textContent = `${faturamentos.length} viagem${faturamentos.length !== 1 ? 's' : ''} no app`;
-    }
-  }
+  if (badge) badge.textContent = `${faturamentos.length} viage${faturamentos.length !== 1 ? 'ns' : 'm'} registrada${faturamentos.length !== 1 ? 's' : ''}`;
 
   if (fatView === 'quinzena') {
     renderFaturamentoQuinzena(dados);
@@ -4223,7 +4190,7 @@ function renderFaturamentoQuinzena(dados) {
       <div style="display:flex;align-items:center;justify-content:space-between;padding:16px 20px;cursor:pointer;user-select:none" onclick="toggleFatGrupo('${key}')">
         <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
           <div style="font-family:var(--font-head);font-size:14px;font-weight:700">${labelPeriodo(key)}</div>
-          <div style="font-size:11px;color:var(--muted)">${viagens.length} viagem${viagens.length!==1?'s':''} · ${tonGrp.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})} ton</div>
+          <div style="font-size:11px;color:var(--muted)">${viagens.length} viage${viagens.length!==1?'ns':'m'} · ${tonGrp.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})} ton</div>
           <div style="font-size:11px;color:${pgtoColor};font-weight:600">${pgtoLabel}</div>
         </div>
         <div style="display:flex;align-items:center;gap:16px">
@@ -4240,6 +4207,7 @@ function renderFaturamentoQuinzena(dados) {
               <th style="padding:8px 12px;text-align:right;font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em">Toneladas</th>
               <th style="padding:8px 12px;text-align:right;font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em">R$/ton</th>
               <th style="padding:8px 20px;text-align:right;font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em">Valor</th>
+              <th></th>
             </tr>
           </thead>
           <tbody>
@@ -4249,6 +4217,7 @@ function renderFaturamentoQuinzena(dados) {
               <td style="padding:8px 12px;text-align:right;font-size:12px">${f.ton.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}</td>
               <td style="padding:8px 12px;text-align:right;font-size:12px">${fmt(f.preco)}</td>
               <td style="padding:8px 20px;text-align:right;font-size:12px;font-weight:600;color:var(--green)">${fmt(f.total)}</td>
+              <td class="ent-col" style="padding:4px 12px">${Entradas.botoes('fat', f)}</td>
             </tr>`).join('')}
           </tbody>
           <tfoot style="border-top:2px solid var(--border);background:var(--green-lt)">
@@ -4257,6 +4226,7 @@ function renderFaturamentoQuinzena(dados) {
               <td style="padding:10px 12px;text-align:right;font-size:12px;font-weight:700">${tonGrp.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})} ton</td>
               <td></td>
               <td style="padding:10px 20px;text-align:right;font-family:var(--font-head);font-size:14px;font-weight:700;color:var(--green)">${fmt(totalGrp)}</td>
+              <td></td>
             </tr>
           </tfoot>
         </table>
@@ -4287,7 +4257,7 @@ function renderFaturamentoViagem(dados) {
   });
 
   if (sorted.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:24px">Nenhuma viagem encontrada.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:24px">Nenhuma viagem encontrada.</td></tr>`;
     tfoot.innerHTML = '';
     return;
   }
@@ -4310,16 +4280,18 @@ function renderFaturamentoViagem(dados) {
       <td class="r">${fmt(f.preco)}</td>
       <td class="r pos" style="font-weight:600">${fmt(f.total)}</td>
       <td style="font-size:11px;color:${pago?'var(--green)':'var(--accent)'};white-space:nowrap">${pago?'✓ ':''} ${pgtoFmt}</td>
+      <td class="ent-col">${Entradas.botoes('fat', f)}</td>
     </tr>`;
   }).join('');
 
   const totalValor = sorted.reduce((s,f) => s + f.total, 0);
   const totalTon   = sorted.reduce((s,f) => s + f.ton,   0);
   tfoot.innerHTML = `<tr style="font-weight:700;border-top:2px solid var(--border)">
-    <td colspan="3" style="font-family:var(--font-head)">${sorted.length} viagem${sorted.length!==1?'s':''}</td>
+    <td colspan="3" style="font-family:var(--font-head)">${sorted.length} viage${sorted.length!==1?'ns':'m'}</td>
     <td class="r">${totalTon.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})} ton</td>
     <td></td>
     <td class="r pos" style="font-size:15px">${fmt(totalValor)}</td>
+    <td></td>
     <td></td>
   </tr>`;
 }
@@ -4557,6 +4529,7 @@ function setAbstFiltro(f) {
   document.getElementById('abstBtnTodos').className  = 'btn btn-sm' + (f==='todos' ?' btn-primary':'');
   document.getElementById('abstBtnDiesel').className = 'btn btn-sm' + (f==='Diesel'?' btn-primary':'');
   document.getElementById('abstBtnArla').className   = 'btn btn-sm' + (f==='Arla'  ?' btn-primary':'');
+  document.getElementById('abstBtnOleo').className   = 'btn btn-sm' + (f==='Óleo'  ?' btn-primary':'');
   renderAbastecimentos();
 }
 
@@ -4711,10 +4684,11 @@ function renderAbastecimentos() {
       <th class="r" onclick="sortAbst('km')" style="cursor:pointer" title="Km no hodômetro ao abastecer">Km Atual ${abstSort.col==='km'?(abstSort.asc?'↑':'↓'):''}</th>
       <th class="r" title="Km percorrida desde o abastecimento anterior">Km Percorrida</th>
       <th class="r" title="Quilômetros por litro">km/L</th>` : ''}
+      <th></th>
     `;
   }
 
-  const totalCols = 6 + (maisDeUmCaminhao ? 1 : 0) + (temKm ? 3 : 0);
+  const totalCols = 7 + (maisDeUmCaminhao ? 1 : 0) + (temKm ? 3 : 0);
   if (!dados.length) {
     tbody.innerHTML = `<tr><td colspan="${totalCols}" style="text-align:center;color:var(--muted);padding:40px">Nenhum registro encontrado.</td></tr>`;
     tfoot.innerHTML = '';
@@ -4755,12 +4729,13 @@ function renderAbastecimentos() {
     return `<tr style="${a._alterado ? 'background:var(--yellow-lt)' : ''}">
       <td>${fmtData(a.data)}${abstAltBadge}</td>
       ${maisDeUmCaminhao ? `<td style="font-size:11px;font-weight:600;color:var(--accent)">${camNome}</td>` : ''}
-      <td>${a.forn}</td>
+      <td>${escaparHtml(a.forn)}${a.pag ? ` <span style="font-size:10px;color:var(--muted)">· ${escaparHtml(a.pag)}</span>` : ''}</td>
       <td><span style="background:${prodBg};color:${prodColor};padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600">${a.prod}</span></td>
       <td class="r">${a.qtd.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}</td>
       <td class="r" style="color:var(--muted)">${a.vUnit ? 'R$ '+a.vUnit.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}) : '—'}</td>
       <td class="r">${a.vTotal ? fmt(a.vTotal) : '—'}</td>
       ${kmCols}
+      <td class="ent-col">${Entradas.botoes('abast', a)}</td>
     </tr>`;
   }).join('');
 
@@ -4774,6 +4749,7 @@ function renderAbastecimentos() {
     <td></td>
     <td class="r">${totValor > 0 ? fmt(totValor) : '—'}</td>
     ${temKm ? `<td></td><td class="r" style="font-weight:700">${totalKmPercorrido > 0 ? fmtKm(totalKmPercorrido) : '—'}</td><td class="r" style="color:var(--accent)">${mediaKmL > 0 ? mediaKmL.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+' km/L' : '—'}</td>` : ''}
+    <td></td>
   </tr>`;
 }
 
@@ -5424,6 +5400,7 @@ async function salvarBackup(tipo = 'manual') {
   const payload = {
     lancamentos, recorrentes, nextId, pagamentosSocios,
     faturamentos, abastecimentos, caminhoes, manutencaoProg,
+    pneus: window.Pneus ? await Pneus.exportar() : null,
     savedAt: new Date().toISOString(),
     savedBy: currentUser.email,
     tipo
@@ -5600,5 +5577,6 @@ if ('serviceWorker' in navigator) {
   });
 }
 </script>
+<script src="pneus.js"></script>
 </body>
 </html>
